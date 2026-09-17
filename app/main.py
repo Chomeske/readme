@@ -46,8 +46,8 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "X-Telegram-Init-Data", "Content-Type", "X-Dev-Telegram-Id"],
+    allow_methods=["*"],
+    allow_headers=["*"],
     max_age=600,
 )
 
