@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import config, models
 from app.database import Base, SessionLocal, engine
-from app.routers import blog, feed, games, matches, profiles, reports
+from app.routers import blog, chat, feed, games, matches, profiles, reports
 from app.seed_questions import SEED_QUESTIONS
 
 logging.basicConfig(level=logging.INFO)
@@ -74,6 +74,7 @@ app.include_router(matches.router)
 app.include_router(reports.router)
 app.include_router(blog.router)
 app.include_router(games.router)
+app.include_router(chat.router)
 
 
 @app.get("/health")

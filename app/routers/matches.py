@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import models, rate_limit, schemas
+from app import models, notify, rate_limit, schemas
 from app.auth import get_current_user
 from app.database import get_db
 from app.routers.profiles import require_own_profile
@@ -42,6 +42,7 @@ def _serialize_match(db: Session, match: models.Match, me: models.User) -> schem
 @router.post("/like", response_model=schemas.LikeOut)
 def like_profile(
     payload: schemas.LikeIn,
+    background: BackgroundTasks,
     user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -63,8 +64,12 @@ def like_profile(
         except IntegrityError:  # гонка двойного клика
             db.rollback()
 
+    target_user = db.get(models.User, target.user_id)
+
     reciprocal = db.query(models.Like).filter_by(from_user_id=target.user_id, to_user_id=user.id).first()
     if reciprocal is None:
+        if existing_like is None and target_user:
+            background.add_task(notify.notify_new_like, target_user.telegram_id)
         return schemas.LikeOut(matched=False)
 
     match = _find_match(db, user.id, target.user_id)
@@ -79,6 +84,10 @@ def like_profile(
             match = _find_match(db, user.id, target.user_id)
         else:
             db.refresh(match)
+
+    if target_user:
+        background.add_task(notify.notify_match, target_user.telegram_id)
+        background.add_task(notify.notify_match, user.telegram_id)
 
     return schemas.LikeOut(matched=True, match_id=match.id if match else None)
 

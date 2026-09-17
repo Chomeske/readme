@@ -5,7 +5,7 @@
 
 import time
 
-from conftest import ADMIN_ID, auth, make_init_data, make_profile
+from conftest import ADMIN_ID, auth, make_init_data, make_profile, pad_bio
 
 
 # ---------- аутентификация: подпись Telegram ----------
@@ -55,12 +55,12 @@ def test_telegram_id_in_body_is_ignored(client):
     """Старый вектор: telegram_id в теле. Теперь поле просто не существует — личность из подписи."""
     make_profile(client, "111", bio="оригинал")
     r = client.put("/profiles/me", headers=auth("222"), json={
-        "telegram_id": "111", "own_gender": "male", "bio_text": "перезапись",
+        "telegram_id": "111", "own_gender": "male", "bio_text": pad_bio("перезапись"),
     })
     assert r.status_code == 200
     # анкета 111 не тронута, у 222 появилась своя
-    assert client.get("/profiles/me", headers=auth("111")).json()["bio_text"] == "оригинал"
-    assert client.get("/profiles/me", headers=auth("222")).json()["bio_text"] == "перезапись"
+    assert client.get("/profiles/me", headers=auth("111")).json()["bio_text"] == pad_bio("оригинал")
+    assert client.get("/profiles/me", headers=auth("222")).json()["bio_text"] == pad_bio("перезапись")
 
 
 # ---------- IDOR: чужие объекты ----------
@@ -194,7 +194,7 @@ def test_like_wildcards_are_escaped_in_search(client):
     make_profile(client, "333", bio="ищу")
     # '%' раньше матчил всё
     r = client.get("/feed", headers=auth("333"), params={"keywords": ["%"]}).json()
-    assert r["total"] == 1 and r["items"][0]["bio_text"] == "100% кофеман"
+    assert r["total"] == 1 and r["items"][0]["bio_text"].startswith("100% кофеман")
     # '_' раньше матчил любой символ
     assert client.get("/feed", headers=auth("333"), params={"keywords": ["_"]}).json()["total"] == 0
 
@@ -209,22 +209,22 @@ def test_feed_rejects_bad_pagination_and_gender(client):
 
 def test_tag_limits_and_validation(client):
     r = client.put("/profiles/me", headers=auth("111"), json={
-        "own_gender": "female", "bio_text": "x", "tags": [f"t{i}" for i in range(31)],
+        "own_gender": "female", "bio_text": pad_bio("x"), "tags": [f"t{i}" for i in range(31)],
     })
     assert r.status_code == 422
     r = client.put("/profiles/me", headers=auth("111"), json={
-        "own_gender": "female", "bio_text": "x", "tags": ["<script>alert(1)</script>"],
+        "own_gender": "female", "bio_text": pad_bio("x"), "tags": ["<script>alert(1)</script>"],
     })
     assert r.status_code == 422
     r = client.put("/profiles/me", headers=auth("111"), json={
-        "own_gender": "female", "bio_text": "x", "tags": ["  Спорт  ", "спорт", "Го-ры"],
+        "own_gender": "female", "bio_text": pad_bio("x"), "tags": ["  Спорт  ", "спорт", "Го-ры"],
     })
     assert r.status_code == 200 and r.json()["tags"] == ["спорт", "го-ры"]
 
 
 def test_control_chars_stripped_from_text(client):
     r = make_profile(client, "111", bio="привет\x00мир\x07")
-    assert r["bio_text"] == "приветмир"
+    assert r["bio_text"].startswith("приветмир") and "\x00" not in r["bio_text"]
 
 
 def test_rate_limit_on_blog_posts(client):

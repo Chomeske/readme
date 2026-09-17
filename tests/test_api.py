@@ -1,6 +1,6 @@
 """Функциональные тесты: продуктовая логика работает как задумано."""
 
-from conftest import ADMIN_ID, auth, make_profile
+from conftest import ADMIN_ID, auth, make_profile, pad_bio
 
 
 def test_health(client):
@@ -10,7 +10,7 @@ def test_health(client):
 
 def test_create_profile_and_get(client):
     data = make_profile(client, "111", bio="Люблю трейлраннинг и нуар", tags=["спорт", "кино"])
-    assert data["bio_text"] == "Люблю трейлраннинг и нуар"
+    assert data["bio_text"] == pad_bio("Люблю трейлраннинг и нуар")
     assert set(data["tags"]) == {"спорт", "кино"}
     assert data["seeking_gender"] is None  # необязательно
 
@@ -33,7 +33,7 @@ def test_feed_search_is_unrestricted_by_seeking_gender(client):
     make_profile(client, "111", gender="female")
     make_profile(client, "222", gender="female")
     make_profile(client, "333", gender="male")
-    client.put("/profiles/me", headers=auth("444"), json={"own_gender": "male", "seeking_gender": "female", "bio_text": "x"})
+    client.put("/profiles/me", headers=auth("444"), json={"own_gender": "male", "seeking_gender": "female", "bio_text": pad_bio("x")})
 
     assert client.get("/feed", headers=auth("444")).json()["total"] == 3            # без фильтра — все
     assert client.get("/feed", headers=auth("444"), params={"gender": "female"}).json()["total"] == 2

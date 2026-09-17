@@ -73,10 +73,25 @@ def clean_db():
     yield
 
 
+_PAD_FILLER = (
+    " Дальше — текст, которым тесты добивают анкету до минимальной длины, "
+    "потому что анкета короче трёхсот символов в этом приложении не считается анкетой. "
+)
+
+
+def pad_bio(bio: str) -> str:
+    """Добивает текст до минимальной длины анкеты, сохраняя исходное начало —
+    чтобы поиск по ключевым словам в тестах продолжал работать."""
+    from app.schemas import MIN_BIO_CHARS
+    while len(bio) < MIN_BIO_CHARS:
+        bio += _PAD_FILLER
+    return bio.strip()  # сервер сам обрезает хвостовые пробелы — делаем так же, чтобы сравнения сходились
+
+
 def make_profile(client, telegram_id: str, gender: str = "female", bio: str = "текст обо мне",
                  tags: list[str] | None = None, username: str | None = None) -> dict:
     r = client.put("/profiles/me", headers=auth(telegram_id, username), json={
-        "own_gender": gender, "bio_text": bio, "tags": tags or [],
+        "own_gender": gender, "bio_text": pad_bio(bio), "tags": tags or [],
     })
     assert r.status_code == 200, r.text
     return r.json()

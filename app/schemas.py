@@ -16,6 +16,16 @@ from app.models import Gender, ReportReason, ReportStatus
 _TAG_RE = re.compile(r"^[\w\- ]{1,40}$", re.UNICODE)
 MAX_TAGS = 30
 
+# Длина анкеты. Минимум — чтобы «привет, пиши» не считалось анкетой в
+# приложении, где анкету читают. Проверяется ПОСЛЕ очистки текста,
+# иначе 300 пробелов прошли бы за валидную анкету.
+MIN_BIO_CHARS = 300
+MAX_BIO_CHARS = 10_000
+MAX_APPEARANCE_CHARS = 2_000
+MAX_ANSWER_CHARS = 2_000
+MAX_MESSAGE_CHARS = 4_000
+MAX_QUOTE_CHARS = 280
+
 
 def _clean_text(value: str) -> str:
     # Убираем управляющие символы (кроме перевода строки/таба) — защита от
@@ -26,8 +36,8 @@ def _clean_text(value: str) -> str:
 class ProfileIn(BaseModel):
     own_gender: Gender
     seeking_gender: Gender | None = None  # подсказка для ленты по умолчанию; можно не указывать
-    bio_text: str = Field(min_length=1, max_length=2000)
-    appearance_text: str | None = Field(default=None, max_length=1000)
+    bio_text: str = Field(min_length=1, max_length=MAX_BIO_CHARS)
+    appearance_text: str | None = Field(default=None, max_length=MAX_APPEARANCE_CHARS)
     tags: list[str] = Field(default_factory=list, max_length=MAX_TAGS)
 
     @field_validator("bio_text", "appearance_text")
@@ -40,9 +50,13 @@ class ProfileIn(BaseModel):
 
     @field_validator("bio_text")
     @classmethod
-    def _bio_not_empty(cls, v: str | None) -> str:
+    def _bio_long_enough(cls, v: str | None) -> str:
         if not v:
             raise ValueError("bio_text не может быть пустым")
+        if len(v) < MIN_BIO_CHARS:
+            raise ValueError(
+                f"в анкете должно быть не меньше {MIN_BIO_CHARS} символов, сейчас {len(v)}"
+            )
         return v
 
     @field_validator("tags")
@@ -87,7 +101,7 @@ class ProfilePublicOut(BaseModel):
 
 class CompatAnswerIn(BaseModel):
     question_id: int
-    answer_text: str = Field(min_length=1, max_length=1000)
+    answer_text: str = Field(min_length=1, max_length=MAX_ANSWER_CHARS)
 
     @field_validator("answer_text")
     @classmethod
@@ -141,7 +155,7 @@ class ReportOut(BaseModel):
 
 
 class BlogPostIn(BaseModel):
-    content: str = Field(min_length=1, max_length=3000)
+    content: str = Field(min_length=1, max_length=5_000)
 
     @field_validator("content")
     @classmethod
@@ -190,3 +204,66 @@ class GameStateOut(BaseModel):
     # Публичный лог реплик игры для обоих игроков (без секретов)
     log: list[str]
     meta: dict
+
+
+# ---------- Личные сообщения и комментарии ----------
+
+class MessageIn(BaseModel):
+    """Отправка сообщения. Адресат — по id анкеты: чужой telegram_id клиенту не нужен.
+
+    Если задан anchor, это комментарий к конкретному блоку анкеты — он попадает
+    в ту же беседу, что и обычные сообщения, а не живёт отдельной веткой.
+    Картинок нет намеренно: поле только текстовое."""
+    to_profile_id: int
+    body: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    anchor: str | None = Field(default=None, max_length=64)
+    quote: str | None = Field(default=None, max_length=MAX_QUOTE_CHARS)
+
+    @field_validator("body", "quote")
+    @classmethod
+    def _strip_message(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _clean_text(v) or None
+
+    @field_validator("body")
+    @classmethod
+    def _body_not_empty(cls, v: str | None) -> str:
+        if not v:
+            raise ValueError("сообщение не может быть пустым")
+        return v
+
+    @field_validator("anchor")
+    @classmethod
+    def _anchor_known(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v in ("bio", "appearance"):
+            return v
+        if v.startswith("answer:") and v[7:].isdigit():
+            return v
+        raise ValueError("неизвестный anchor")
+
+
+class MessageOut(BaseModel):
+    """Сообщение, выдаваемое получателю ровно один раз: после выдачи запись
+    на сервере удаляется, дальше историю хранит клиент."""
+    id: int
+    thread_id: int
+    from_profile_id: int | None
+    body: str
+    anchor: str | None
+    quote: str | None
+    created_at: datetime
+
+
+class ThreadOut(BaseModel):
+    thread_id: int
+    other_profile_id: int | None
+    last_message_at: datetime
+    # Обмен контактами живёт внутри беседы: тут же видно, есть ли матч,
+    # согласилась ли я, согласились ли оба и какой в итоге @username.
+    match_id: int | None = None
+    i_consented: bool = False
+    both_consented: bool = False
+    other_username: str | None = None
