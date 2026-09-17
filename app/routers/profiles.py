@@ -14,6 +14,9 @@ def _serialize_own(profile: models.Profile) -> schemas.ProfileOut:
         id=profile.id,
         own_gender=profile.own_gender,
         seeking_gender=profile.seeking_gender,
+        name=profile.name,
+        city=profile.city,
+        age=profile.age,
         bio_text=profile.bio_text,
         appearance_text=profile.appearance_text,
         tags=[pt.tag.name for pt in profile.tags],
@@ -25,6 +28,9 @@ def _serialize_public(profile: models.Profile) -> schemas.ProfilePublicOut:
     return schemas.ProfilePublicOut(
         id=profile.id,
         own_gender=profile.own_gender,
+        name=profile.name,
+        city=profile.city,
+        age=profile.age,
         bio_text=profile.bio_text,
         appearance_text=profile.appearance_text,
         tags=[pt.tag.name for pt in profile.tags],
@@ -61,6 +67,9 @@ def create_or_update_my_profile(
 
     profile.own_gender = payload.own_gender
     profile.seeking_gender = payload.seeking_gender
+    profile.name = payload.name
+    profile.city = payload.city
+    profile.age = payload.age
     profile.bio_text = payload.bio_text
     profile.appearance_text = payload.appearance_text
     # правка анкеты после жалобы возвращает её в ленту — это осознанное продуктовое

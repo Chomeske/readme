@@ -37,9 +37,13 @@ https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 
 ## Продуктовые правила
 - Пола ровно два: `female` / `male`. Третьего варианта нет намеренно.
-- Искать можно **кого угодно**: `GET /feed` без `gender` показывает всех,
-  с `gender=` — только указанный пол. `seeking_gender` в анкете — необязательная
-  подсказка фронту для фильтра по умолчанию, сервер её не навязывает.
+- Искать можно **кого угодно** через явный `gender=` в `/feed`. Но по умолчанию
+  (`mutual_interest=true`) анкета не показывается тем, кого её `seeking_gender`
+  явно не ищет — если девушка ищет только девушек, парни её в ленте не увидят,
+  даже без явного `gender=` с их стороны. `seeking_gender=None` — открыта всем.
+  Отключить фильтр можно через `mutual_interest=false` (например, если анкеты
+  пока не заполнены). Фильтр требует заполненной СВОЕЙ анкеты (нужен `own_gender`
+  зрителя) — без неё просто не применяется.
 - Скрытие по жалобе — не бан: автор правит анкету (`PUT /profiles/me`) и она
   возвращается в ленту.
 - Игры — только между людьми с матчем (иначе это канал для спама).
@@ -52,7 +56,7 @@ https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 | GET | `/profiles/{id}` | чужая анкета (публичный вид + ответы на вопросы) |
 | GET | `/profiles/questions/list` | вопросы совместимости |
 | GET/PUT | `/profiles/me/answers` | свои ответы; `DELETE /profiles/me/answers/{question_id}` |
-| GET | `/feed?gender=&tags=&keywords=&exclude_liked=&limit=&offset=` | лента |
+| GET | `/feed?gender=&tags=&keywords=&exclude_liked=&mutual_interest=&limit=&offset=` | лента |
 | POST | `/matches/like` `{target_profile_id}` | лайк; `DELETE /matches/like/{profile_id}` |
 | GET | `/matches`, `/matches/{id}` | мои матчи |
 | POST | `/matches/consent-share-username` `{match_id}` | согласие; `DELETE .../{match_id}` — отозвать |
@@ -92,10 +96,34 @@ pytest tests/ -v
 
 **Миграция схемы**: в моделях появились `users.username`, `users.is_banned`,
 `profiles.seeking_gender` стал nullable, `reports.status` стал enum, добавлен
-unique `(reporter_user_id, target_profile_id)`, убран `Gender.other`.
+unique `(reporter_user_id, target_profile_id)`, убран `Gender.other`. Также
+добавлены `profiles.name`, `profiles.city`, `profiles.age` (все nullable).
 `create_all` новые колонки в существующие таблицы **не добавит** — на проде либо
 пересоздать таблицы (данных пока нет — самый простой путь), либо выполнить ALTER
-вручную / подключить Alembic.
+вручную / подключить Alembic. Для новых полей вручную это:
+```sql
+ALTER TABLE profiles ADD COLUMN name VARCHAR(80);
+ALTER TABLE profiles ADD COLUMN city VARCHAR(80);
+ALTER TABLE profiles ADD COLUMN age INTEGER;
+```
+
+## Известная ловушка: CORS "пропадает" на необработанных ошибках
+
+Если где-то в обработчике возникает исключение, для которого нет
+зарегистрированного `@app.exception_handler(...)`, его ловит внешний
+`ServerErrorMiddleware` из Starlette — а он стоит СНАРУЖИ от `CORSMiddleware`.
+В ответе не будет `Access-Control-Allow-Origin`, браузер заблокирует такой
+ответ, и `fetch()` на фронте упадёт с обычной сетевой ошибкой — неотличимо
+от разрыва соединения, хотя сервер на самом деле ответил 500. Это **не**
+чинится через `allow_origins=["*"]` — там дело не в списке разрешённых
+доменов, а в том, что заголовки вообще не выставляются на этом пути.
+
+Правильный фикс — держать в `main.py` catch-all `@app.exception_handler(Exception)`
+(см. `_unhandled_error_handler`), чтобы ответ на любую ошибку всегда проходил
+через `CORSMiddleware` как обычный ответ, а не как необработанное исключение.
+Проверить руками: временно брось `raise RuntimeError("test")` внутри любого
+эндпоинта и посмотри в DevTools → Network, есть ли `access-control-allow-origin`
+в заголовках ответа 500.
 
 ## Как добавить новую текстовую игру
 1. `mkdir app/games/my_game_id && touch app/games/my_game_id/__init__.py`

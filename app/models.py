@@ -42,9 +42,19 @@ class Profile(Base):
     user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
 
     own_gender = Column(Enum(Gender), nullable=False)
-    # Кого хочет видеть в СВОЕЙ ленте по умолчанию. Это подсказка для фронта,
-    # а не ограничение: /feed принимает любой фильтр или вообще без фильтра.
+    # Кого автор(ка) анкеты хочет видеть в ответ. По умолчанию (mutual_interest=True
+    # в /feed) те, кому анкета не подходит по этому полю, её вообще не увидят —
+    # то есть это не просто подсказка фронту, а настоящий фильтр видимости.
+    # None означает "кого угодно" — тогда анкета видна всем.
     seeking_gender = Column(Enum(Gender), nullable=True)
+
+    # Имя, город, возраст — по запросу продукта. Все три необязательные:
+    # это анкета "без фото", и часть смысла приложения в том, что человека
+    # сначала читают, а не оценивают по паспортным данным — так что закрывать
+    # анкету без имени/города/возраста NOT nullable было бы решением ЗА автора.
+    name = Column(String(80), nullable=True)
+    city = Column(String(80), nullable=True)
+    age = Column(Integer, nullable=True)
 
     bio_text = Column(Text, nullable=False, default="")          # "о себе" — свободный текст
     appearance_text = Column(Text, nullable=True)                 # внешность словами, опционально

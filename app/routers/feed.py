@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
@@ -19,12 +19,18 @@ def get_feed(
     db: Session = Depends(get_db),
     gender: models.Gender | None = Query(
         default=None,
-        description="Показывать анкеты только этого пола. Не задан — показываем всех. "
-                    "Никаких принудительных ограничений по seeking_gender: искать можно как угодно.",
+        description="Показывать анкеты только этого пола. Не задан — показываем всех "
+                    "(с учётом mutual_interest, см. ниже).",
     ),
     tags: list[str] | None = Query(default=None, max_length=MAX_FILTER_ITEMS, description="Все перечисленные теги должны присутствовать"),
     keywords: list[str] | None = Query(default=None, max_length=MAX_FILTER_ITEMS, description="Все слова должны встречаться в тексте о себе или внешности"),
     exclude_liked: bool = Query(default=True, description="Не показывать тех, кого уже лайкнул"),
+    mutual_interest: bool = Query(
+        default=True,
+        description="Не показывать анкеты тех, кто своим seeking_gender явно не ищет твой пол "
+                    "(если у анкеты seeking_gender не задан — она видна всем). Отключается явным "
+                    "запросом, если когда-нибудь понадобится показать вообще всех.",
+    ),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=10_000),
 ):
@@ -37,6 +43,20 @@ def get_feed(
 
     if gender is not None:
         query = query.filter(models.Profile.own_gender == gender)
+
+    # Анкета видна тебе, только если её автор либо не указал(а) предпочтение
+    # (seeking_gender is None — "кого угодно"), либо прямо ищет твой пол.
+    # Это НЕ ограничивает то, кого ты можешь искать сам(а) — только скрывает
+    # тех, кому ты заведомо неинтересна(ен) по её/его собственной анкете.
+    # Требует, чтобы у тебя самой/самого была заполнена анкета (иначе неизвестно,
+    # какой у тебя own_gender, — тогда фильтр просто не применяется).
+    if mutual_interest and user.profile is not None:
+        query = query.filter(
+            or_(
+                models.Profile.seeking_gender.is_(None),
+                models.Profile.seeking_gender == user.profile.own_gender,
+            )
+        )
 
     if tags:
         for raw in tags:
@@ -71,6 +91,9 @@ def get_feed(
             {
                 "id": p.id,
                 "own_gender": p.own_gender,
+                "name": p.name,
+                "city": p.city,
+                "age": p.age,
                 "bio_text": p.bio_text,
                 "appearance_text": p.appearance_text,
                 "tags": [pt.tag.name for pt in p.tags],

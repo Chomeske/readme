@@ -26,6 +26,11 @@ MAX_ANSWER_CHARS = 2_000
 MAX_MESSAGE_CHARS = 4_000
 MAX_QUOTE_CHARS = 280
 
+MAX_NAME_CHARS = 80
+MAX_CITY_CHARS = 80
+MIN_AGE = 18
+MAX_AGE = 99
+
 
 def _clean_text(value: str) -> str:
     # Убираем управляющие символы (кроме перевода строки/таба) — защита от
@@ -36,11 +41,14 @@ def _clean_text(value: str) -> str:
 class ProfileIn(BaseModel):
     own_gender: Gender
     seeking_gender: Gender | None = None  # подсказка для ленты по умолчанию; можно не указывать
+    name: str | None = Field(default=None, max_length=MAX_NAME_CHARS)
+    city: str | None = Field(default=None, max_length=MAX_CITY_CHARS)
+    age: int | None = Field(default=None, ge=MIN_AGE, le=MAX_AGE)
     bio_text: str = Field(min_length=1, max_length=MAX_BIO_CHARS)
     appearance_text: str | None = Field(default=None, max_length=MAX_APPEARANCE_CHARS)
     tags: list[str] = Field(default_factory=list, max_length=MAX_TAGS)
 
-    @field_validator("bio_text", "appearance_text")
+    @field_validator("bio_text", "appearance_text", "name", "city")
     @classmethod
     def _strip_text(cls, v: str | None) -> str | None:
         if v is None:
@@ -83,6 +91,9 @@ class ProfileOut(BaseModel):
     id: int
     own_gender: Gender
     seeking_gender: Gender | None
+    name: str | None
+    city: str | None
+    age: int | None
     bio_text: str
     appearance_text: str | None
     tags: list[str]
@@ -93,6 +104,9 @@ class ProfilePublicOut(BaseModel):
     """Чужая анкета — без служебных полей."""
     id: int
     own_gender: Gender
+    name: str | None
+    city: str | None
+    age: int | None
     bio_text: str
     appearance_text: str | None
     tags: list[str]

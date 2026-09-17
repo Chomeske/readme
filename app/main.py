@@ -1,4 +1,5 @@
 import logging
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -61,11 +62,38 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+def _error_response(status_code: int, request: Request, exc: Exception, *, public_detail: str) -> JSONResponse:
+    # error_id — чтобы можно было найти конкретный сбой в логах по жалобе
+    # пользователя, не раскрывая внутренности (текст SQL, трейсбек) наружу.
+    error_id = uuid.uuid4().hex[:12]
+    logger.exception("[%s] %s on %s %s: %r", error_id, exc.__class__.__name__, request.method, request.url.path, exc)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": f"{public_detail} (код {error_id})", "error_id": error_id},
+    )
+
+
 @app.exception_handler(SQLAlchemyError)
 async def _db_error_handler(request: Request, exc: SQLAlchemyError):
     # Не отдаём наружу текст SQL-ошибок (имена таблиц, значения) — только в лог
-    logger.exception("DB error on %s %s", request.method, request.url.path)
-    return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка"})
+    return _error_response(500, request, exc, public_detail="Внутренняя ошибка базы данных")
+
+
+@app.exception_handler(Exception)
+async def _unhandled_error_handler(request: Request, exc: Exception):
+    """Ловит ВСЁ, что не поймано выше (Redis, баги в коде, что угодно).
+
+    КРИТИЧНО для CORS: если исключение не поймано ни одним обработчиком,
+    его ловит Starlette'овский ServerErrorMiddleware, который стоит СНАРУЖИ
+    от CORSMiddleware — и отдаёт 500 БЕЗ заголовков Access-Control-Allow-*.
+    Браузер в этом случае не показывает fetch() реальный статус/тело ответа,
+    а просто роняет запрос с сетевой ошибкой — на фронте это выглядит
+    неотличимо от обрыва соединения, хотя сервер на самом деле ответил.
+    Регистрация обработчика для голого Exception здесь гарантирует, что
+    ответ пройдёт через CORSMiddleware как обычно, и фронт увидит настоящий
+    код ошибки вместо заглушки "проверь соединение".
+    """
+    return _error_response(500, request, exc, public_detail="Внутренняя ошибка сервера")
 
 
 app.include_router(profiles.router)
