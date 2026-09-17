@@ -129,6 +129,46 @@ class Match(Base):
     b_consented_username_share = Column(Boolean, default=False, nullable=False)
 
 
+class Thread(Base):
+    """Беседа двух людей. Живёт долго и весит копейки: сами сообщения тут не хранятся.
+
+    Беседа заводится либо прямым сообщением, либо комментарием к абзацу анкеты —
+    поэтому для переписки матч не нужен. Матч нужен только для обмена @username."""
+    __tablename__ = "threads"
+    __table_args__ = (UniqueConstraint("user_a_id", "user_b_id"),)
+
+    id = Column(Integer, primary_key=True)
+    # тот же приём, что и в matches: user_a_id < user_b_id, пара уникальна
+    user_a_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_b_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    last_message_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class Message(Base):
+    """ТРАНЗИТНОЕ хранилище: сообщение лежит на сервере только до того момента,
+    как получатель его заберёт. После выдачи запись удаляется — историю
+    переписки хранят клиенты у себя локально.
+
+    Недоставленные сообщения подчищаются по TTL (см. UNDELIVERED_TTL_DAYS),
+    чтобы бесплатная база не забивалась письмами в никуда."""
+    __tablename__ = "messages"
+
+    id = Column(Integer, primary_key=True)
+    thread_id = Column(Integer, ForeignKey("threads.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    recipient_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+    body = Column(Text, nullable=False)  # только текст: картинок в этом приложении нет
+
+    # Комментарий к абзацу = обычное сообщение с якорем. Так комментирование
+    # автоматически превращается в беседу, а не в отдельную ветку-сироту.
+    anchor = Column(String(64), nullable=True)   # "bio" | "appearance" | "answer:<id>"
+    quote = Column(String(280), nullable=True)   # процитированный фрагмент
+
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class ReportReason(str, enum.Enum):
     empty_or_stub = "empty_or_stub"          # пустышка / заглушка
     not_about_person = "not_about_person"    # спам / не про человека
